@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>AL Caçador Solana — Long-Tail Trading Intelligence (CoinGecko × Superteam)</title>
+<style>
+:root{--bg:#05070B;--card:#0F1624;--border:rgba(148,163,184,0.18);--text:#E2E8F0;--muted:#94A3B8;--accent:#38BDF8;--sol:#14F195;--warn:#F59E0B;--bad:#EF4444}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5;padding:18px}
+.wrap{max-width:1160px;margin:0 auto}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid var(--border);padding-bottom:14px;margin-bottom:18px}
+.badge{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:rgba(20,241,149,0.12);color:var(--sol);border:1px solid rgba(20,241,149,0.35);margin-right:6px;display:inline-block}
+.badge-lock{background:rgba(245,158,11,0.12);color:var(--warn);border-color:rgba(245,158,11,0.4)}
+h1{font-size:1.55rem;margin-top:6px;letter-spacing:-0.02em}
+.sub{color:var(--muted);font-size:0.9rem;margin-top:4px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px}
+.kpi span{display:block;font-size:0.78rem;color:var(--muted)}
+.kpi strong{font-size:1.25rem;color:#F8FAFC}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:16px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+input,select{padding:9px 11px;border-radius:9px;border:1px solid var(--border);background:#0A0D14;color:var(--text);font-size:0.9rem}
+input{flex:1;min-width:190px}
+button{padding:9px 14px;border-radius:9px;border:1px solid rgba(56,189,248,0.5);background:linear-gradient(135deg,#0284C7,#0369A1);color:#fff;font-weight:600;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-size:0.86rem}
+th,td{padding:9px 8px;border-bottom:1px solid var(--border);text-align:left}
+th{color:var(--muted);font-weight:600}
+.sig{font-size:0.75rem;font-weight:700;padding:3px 8px;border-radius:999px;display:inline-block}
+.sig-LONG_WATCH{background:rgba(20,241,149,0.15);color:var(--sol)}
+.sig-ACCUMULATION{background:rgba(56,189,248,0.15);color:var(--accent)}
+.sig-OVERHEATED{background:rgba(239,68,68,0.15);color:var(--bad)}
+.sig-NEUTRAL,.sig-LOW_LIQUIDITY{background:rgba(148,163,184,0.15);color:var(--muted)}
+.pos{color:var(--sol)} .neg{color:var(--bad)}
+.sim-out{margin-top:10px;padding:12px;border-radius:10px;background:#0A0D14;border:1px solid var(--border);font-size:0.88rem;white-space:pre-line}
+.trend{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.pill{font-size:0.78rem;padding:4px 10px;border-radius:999px;background:#0A0D14;border:1px solid var(--border);color:var(--accent)}
+footer{margin-top:18px;padding-top:12px;border-top:1px solid var(--border);font-size:0.82rem;color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+a{color:var(--accent);text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <span class="badge">SOLANA LONG-TAIL AGENT</span>
+      <span class="badge badge-lock">MODO_EXECUCAO_REAL = FALSE (PAPER SAFETY)</span>
+      <h1>AL Caçador Solana — CoinGecko Long-Tail Intelligence</h1>
+      <p class="sub">Deterministic long-tail Solana liquidity scanner + hard-limit paper execution guard · Powered by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a></p>
+    </div>
+    <div style="text-align:right;font-size:0.84rem;color:var(--muted)">
+      <div id="metaSrc">Loading CoinGecko snapshot...</div>
+      <div id="metaTs"></div>
+    </div>
+  </header>
+
+  <div class="kpis">
+    <div class="kpi"><span>Solana Tokens Scanned</span><strong id="kTot">-</strong></div>
+    <div class="kpi"><span>Long-Tail (&lt; $500M MCap)</span><strong id="kLongTail">-</strong></div>
+    <div class="kpi"><span>LONG_WATCH Signals</span><strong id="kWatch" style="color:var(--sol)">-</strong></div>
+    <div class="kpi"><span>24h Aggregate Volume</span><strong id="kVol">-</strong></div>
+  </div>
+
+  <section class="card">
+    <h2 style="font-size:1rem;margin-bottom:6px">CoinGecko Global Trending</h2>
+    <div class="trend" id="trendBox"></div>
+  </section>
+
+  <section class="card">
+    <h2 style="font-size:1rem;margin-bottom:10px">Paper Order Risk Gate Simulator (Hard Limits Enforced)</h2>
+    <div class="bar">
+      <select id="simTok"></select>
+      <input id="simUsd" type="number" value="25" min="1" max="500" placeholder="Position USD (max $50)">
+      <input id="simSlip" type="number" value="50" min="1" max="500" placeholder="Max Slippage bps (max 100)">
+      <button type="button" id="btnSim">Validate Risk Gates</button>
+    </div>
+    <div class="sim-out" id="simOut">Select a Solana token and run the deterministic safety gate check (max $50 position, max 100 bps slippage, min $250k 24h volume, MODO_EXECUCAO_REAL=False).</div>
+  </section>
+
+  <section class="card">
+    <div class="bar">
+      <input id="q" placeholder="Filter by symbol or name (e.g., JUP, BONK, RAY, WIF)...">
+      <select id="fSig">
+        <option value="ALL">All Signals</option>
+        <option value="LONG_WATCH">LONG_WATCH</option>
+        <option value="ACCUMULATION">ACCUMULATION</option>
+        <option value="OVERHEATED">OVERHEATED</option>
+        <option value="NEUTRAL">NEUTRAL</option>
+      </select>
+      <label style="font-size:0.86rem;color:var(--muted);display:flex;align-items:center;gap:6px">
+        <input type="checkbox" id="fLongTail" style="width:auto;min-width:auto"> Long-Tail Only (&lt; $500M)
+      </label>
+    </div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Token</th><th>Price (USD)</th><th>Market Cap</th><th>24h Volume</th><th>Vol/MCap</th><th>24h %</th><th>Score</th><th>Signal</th></tr></thead>
+        <tbody id="tb"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>
+    <span>AL Soluções · Built for Long Tail: A Solana Hackathon (CoinGecko × Superteam)</span>
+    <span>Data powered by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a> · Zero secrets in frontend</span>
+  </footer>
+</div>
+<script>
+let SNAP = null;
+function fmtUsd(v){
+  if(v >= 1e9) return '$' + (v/1e9).toFixed(2) + 'B';
+  if(v >= 1e6) return '$' + (v/1e6).toFixed(2) + 'M';
+  if(v >= 1e3) return '$' + (v/1e3).toFixed(1) + 'K';
+  return '$' + Number(v).toFixed(4);
+}
+function renderTable(){
+  if(!SNAP) return;
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  const sig = document.getElementById('fSig').value;
+  const lt = document.getElementById('fLongTail').checked;
+  const rows = SNAP.tokens.filter(t =>
+    (sig === 'ALL' || t.signal === sig) &&
+    (!lt || t.is_long_tail) &&
+    (!q || (t.symbol + ' ' + t.name).toLowerCase().includes(q))
+  );
+  document.getElementById('tb').innerHTML = rows.map(t => {
+    const chgCls = t.change_24h_pct >= 0 ? 'pos' : 'neg';
+    return `<tr>
+      <td><strong>${t.symbol}</strong> <span style="color:var(--muted)">${t.name}</span></td>
+      <td>$${t.price_usd}</td>
+      <td>${fmtUsd(t.market_cap_usd)}</td>
+      <td>${fmtUsd(t.volume_24h_usd)}</td>
+      <td>${(t.vol_mcap_ratio*100).toFixed(1)}%</td>
+      <td class="${chgCls}">${t.change_24h_pct >= 0 ? '+' : ''}${t.change_24h_pct}%</td>
+      <td><strong>${t.score}</strong></td>
+      <td><span class="sig sig-${t.signal}">${t.signal}</span></td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="8" style="color:var(--muted)">No matching Solana tokens.</td></tr>';
+}
+function runSim(){
+  if(!SNAP) return;
+  const sym = document.getElementById('simTok').value;
+  const tok = SNAP.tokens.find(t => t.symbol === sym);
+  if(!tok) return;
+  const usd = Number(document.getElementById('simUsd').value) || 0;
+  const slip = Number(document.getElementById('simSlip').value) || 0;
+  const reasons = [];
+  if(usd <= 0 || usd > 50) reasons.push(`Position $${usd} exceeds hard limit $50.00`);
+  if(slip > 100) reasons.push(`Slippage ${slip} bps exceeds hard limit 100 bps`);
+  if(tok.volume_24h_usd < 250000) reasons.push('24h volume below $250k minimum');
+  if(tok.signal === 'OVERHEATED') reasons.push('Blocked: token flagged OVERHEATED (>30% 24h pump)');
+  const ok = reasons.length === 0;
+  document.getElementById('simOut').textContent =
+    `[${ok ? 'PAPER APPROVED' : 'BLOCKED BY RISK GATE'}] ${tok.symbol} ($${tok.price_usd})\n` +
+    `Mode: PAPER_SIMULATION_ONLY (MODO_EXECUCAO_REAL = False)\n` +
+    `Requested: $${usd} | Slippage: ${slip} bps | Vol/MCap: ${(tok.vol_mcap_ratio*100).toFixed(1)}%\n` +
+    `Checks: ${ok ? 'All deterministic safety gates passed.' : reasons.join('; ')}`;
+}
+fetch('./data/solana_snapshot.json')
+  .then(r => r.json())
+  .then(data => {
+    SNAP = data;
+    document.getElementById('metaSrc').textContent = 'Source: ' + data.source;
+    document.getElementById('metaTs').textContent = 'Snapshot UTC: ' + data.generated_at_utc;
+    document.getElementById('kTot').textContent = data.summary.total_scanned;
+    document.getElementById('kLongTail').textContent = data.summary.long_tail_count;
+    document.getElementById('kWatch').textContent = data.summary.long_watch_count;
+    document.getElementById('kVol').textContent = fmtUsd(data.summary.aggregate_volume_24h_usd);
+    document.getElementById('trendBox').innerHTML = (data.trending_global || []).map(x => `<span class="pill">${x}</span>`).join('');
+    document.getElementById('simTok').innerHTML = data.tokens.map(t => `<option value="${t.symbol}">${t.symbol} — ${t.name} (${t.signal})</option>`).join('');
+    renderTable();
+  })
+  .catch(err => {
+    document.getElementById('metaSrc').textContent = 'Error loading snapshot: ' + err;
+  });
+document.getElementById('q').addEventListener('input', renderTable);
+document.getElementById('fSig').addEventListener('change', renderTable);
+document.getElementById('fLongTail').addEventListener('change', renderTable);
+document.getElementById('btnSim').addEventListener('click', runSim);
+</script>
+</body>
+</html>
