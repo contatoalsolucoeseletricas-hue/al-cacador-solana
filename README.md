@@ -1,34 +1,64 @@
-# AL Caçador Solana — Long-Tail Trading Intelligence Agent
+# AL Caçador Solana — Long-Tail Intelligence (CoinGecko × Superteam)
 
-Built for **Long Tail: A Solana Hackathon** (CoinGecko × Superteam).
+**Long Tail: A Solana Hackathon** · Demo: https://hub-al-solucoes.pages.dev/projetos/long-tail-gecko/
+**Data Attribution:** Powered by CoinGecko API.
 
-**Live Demo:** https://al-cacador-solana.pages.dev/  
-**Data Attribution:** Powered by [CoinGecko API](https://www.coingecko.com/en/api) (Analyst Plan v3).
+Scanner determinístico de tokens **long-tail** na Solana + carteira **paper** com regras de risco
+duras. Corre em hardware modesto (i3, 3,9 GB RAM), custo R$ 0,00.
 
-## Overview
-`AL Caçador Solana` is a lightweight, deterministic long-tail Solana token scanner and risk-gated paper-trading agent designed to run on low-resource hardware (< 4 GB RAM, zero cloud database cost):
+## O que faz
+1. **Leitura CoinGecko** — global, markets, `top_gainers_losers`, trending, categorias, OHLC,
+   `/news` e `/insights`. Fallback automático **Pro → Demo → público**.
+2. **Filtro long-tail** — market cap < US$ 500 M e volume 24 h ≥ US$ 250 mil.
+3. **Score determinístico** (0–100 + nota **A+ … F** em 5 dimensões):
+   - Liquidez (25%) · Atividade (20%) · Momentum (20%) · Segurança (mint/freeze authority, 20%) · Concentração top-10 (15%).
+   - Holders: Helius RPC (`getTokenLargestAccounts`, `getAccountInfo`).
+   - Sentimento: VADER sobre as notícias do CoinGecko.
+4. **Sinais** — `LONG_WATCH`, `ACCUMULATION`, `NEUTRAL`, `LOW_LIQUIDITY`, `OVERHEATED`; SHORT_WATCH (OVERHEATED ou 24h ≥ 8% e 1h ≤ −2%).
+5. **Carteira paper** (`MODO_EXECUCAO_REAL = False`):
+   - US$ 50 por posição · máx. 20 posições · stop duro **15%** (long 85 · short 115)
+   - **Trailing stop**: ativa a **+0,30%** e segue **1%** do topo (long) / do fundo (short)
+   - Equity curve, diário de fechadas, win-rate.
+6. **Dados on-chain adicionais** (públicos, sem chave): pools Solana, pools novas, pares DEX, TVL/APY, fluxo de baleias.
+7. **Painel estático** (Cloudflare Pages): notícias rotativas, alertas (novo trending, ±3% de preço, notícia nova), watchlist local, widget de preço, sparkline SOL 7 d.
 
-1. **CoinGecko Analyst API Ingestion (`scanner_solana.py`):** fetches live Solana ecosystem markets (`/coins/markets?category=solana-ecosystem`) and global trending tokens (`/search/trending`).
-2. **Deterministic Long-Tail Scoring:** flags mid/small-cap Solana assets (`< $500M` market cap) with abnormal Volume-to-MarketCap velocity and healthy 1h/24h momentum (`LONG_WATCH`, `ACCUMULATION`, `OVERHEATED`, `LOW_LIQUIDITY`, `NEUTRAL`).
-3. **Hard Risk Gates (`MODO_EXECUCAO_REAL = False`):** every simulated order is validated against strict deterministic limits (`max_position_usd = $50`, `max_slippage_bps = 100`, `min_volume_24h_usd = $250,000`, `kill_switch_active = True`). Live on-chain execution is disabled by default.
-4. **Zero-Secret Static Dashboard (`web/index.html`):** displays the live CoinGecko snapshot on Cloudflare Pages with interactive filtering and a risk-gate simulator — zero API keys in the repository or frontend.
+## Arquitetura
+```
+CoinGecko API ─┐
+on-chain DEX ──┼─► coletor (refresh 10 min) ─► dados.json ─► web estática (Cloudflare Pages)
+TVL / baleias ─┘            │
+                            ├─► scanner_solana.py  (score + sinais + snapshot)
+                            └─► carteira paper    (stop 15% + trailing stop)
+```
+- `scanner_solana.py` — scanner long-tail (score/sinal/snapshot).
+- `web/index.html` — painel estático (leitura de `web/data/solana_snapshot.json`).
+- `web/data/solana_snapshot.json` — último snapshot.
+- `tests/` — testes do scorer.
 
-## Quick Start
-
+## Como correr
 ```bash
-# 1. Set your CoinGecko API key locally (never commit keys)
-export COINGECKO_API_KEY="your_key_here"
+export COINGECKO_API_KEY="a_tua_chave"   # nunca commitar
 export COINGECKO_API_MODE="pro"
-
-# 2. Fetch live Solana ecosystem snapshot
-python scanner_solana.py
-
-# 3. Run unit tests
+python scanner_solana.py                  # gera web/data/solana_snapshot.json
 python -m pytest -q
-
-# 4. Preview dashboard locally
 python -m http.server 8088 --directory web
 ```
 
-## License
-MIT License — AL Soluções (Canoas/RS, Brazil).
+## Regras de risco (hard limits — no código)
+| Limite | Valor |
+|---|---|
+| MODO_EXECUCAO_REAL | `False` (paper only) |
+| Posição máxima | US$ 50 |
+| Slippage máximo | 100 bps |
+| Volume mínimo 24 h | US$ 250.000 |
+| Market cap máximo (long-tail) | US$ 500.000.000 |
+| Stop duro | 15% |
+| Trailing stop | ativa +0,30% · segue 1% |
+| Posições máximas | 20 |
+
+## Aviso
+Projeto de investigação e simulação. **Não é aconselhamento financeiro.** Nenhuma ordem real, nenhuma
+chave privada. Dados de mercado: CoinGecko; on-chain e TVL: fontes públicas. Atribuição obrigatória mantida.
+
+## Licença
+MIT — AL Soluções, Canoas/RS, Brasil.
