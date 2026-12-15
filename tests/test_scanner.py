@@ -1,3 +1,4 @@
+import scanner_solana as scanner
 from scanner_solana import HARD_LIMITS, MODO_EXECUCAO_REAL, score_solana_token, simulate_paper_order
 
 
@@ -61,3 +62,12 @@ def test_ab_proof_empty_is_not_proved():
     proof = compute_ab_proof([])
     assert proof["profit_factor"] is None
     assert proof["verdict"] == "nao_provado"
+
+def test_required_notes_apy_stale_and_btc_indicators():
+    notes = scanner.ensure_required_notes({})
+    assert set(notes) == {"ATC", "PUMP", "WSOL"}
+    assert scanner.clean_apy(0) is None
+    assert scanner.clean_apy(11.02) == 11.02
+    assert scanner.mark_stale_positions([{"sym":"EURCV","var_pct":0}])[0]["sem_tick"] is True
+    ind = scanner.btc_indicators([100 + i * 0.5 for i in range(120)])
+    assert ind["rsi14"][-1] == 100.0 and ind["macd"][-1] > 0 and ind["ema89"][-1] < 159.5

@@ -270,3 +270,63 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+REQUIRED_NOTE_SYMBOLS = ("ATC", "PUMP", "WSOL")
+
+def ensure_required_notes(notes):
+    """ATC/PUMP/WSOL always present; missing grade is explicit, never omitted."""
+    out = dict(notes or {})
+    for sym in REQUIRED_NOTE_SYMBOLS:
+        out.setdefault(sym, {"grade": "sem nota", "score": None, "dims": {}})
+    return out
+
+def clean_apy(value):
+    """APY 0/negative from a yield source means unavailable, not a real 0%."""
+    try:
+        apy = float(value)
+    except (TypeError, ValueError):
+        return None
+    return apy if apy > 0 else None
+
+def mark_stale_positions(positions):
+    """Flag frozen quotes (e.g. EURCV var 0) instead of presenting as fresh."""
+    out = []
+    for pos in positions or []:
+        item = dict(pos)
+        item["sem_tick"] = float(item.get("var_pct") or 0.0) == 0.0
+        item["quote_status"] = "congelada_sem_tick" if item["sem_tick"] else "ok"
+        out.append(item)
+    return out
+
+def _ema(values, period):
+    k = 2.0 / (period + 1); ema = float(values[0]); out = []
+    for value in values:
+        ema = float(value) * k + ema * (1 - k); out.append(ema)
+    return out
+
+def btc_indicators(closes):
+    """RSI14, MACD(12,26), CCI20 and EMA 9/21/55/89 from daily closes."""
+    values = [float(x) for x in closes]
+    if len(values) < 89:
+        raise ValueError("serie diaria insuficiente para EMA89")
+    rsi = []
+    for i in range(len(values)):
+        if i < 14:
+            rsi.append(None); continue
+        gains = losses = 0.0
+        for j in range(i - 13, i + 1):
+            diff = values[j] - values[j - 1]
+            gains += max(diff, 0.0); losses += max(-diff, 0.0)
+        rsi.append(100.0 if losses == 0 else 100.0 - 100.0 / (1.0 + gains / losses))
+    ema12, ema26 = _ema(values, 12), _ema(values, 26)
+    macd = [a - b for a, b in zip(ema12, ema26)]
+    cci = []
+    for i in range(len(values)):
+        if i < 19:
+            cci.append(None); continue
+        window = values[i - 19:i + 1]; mean = sum(window) / 20.0
+        md = sum(abs(x - mean) for x in window) / 20.0
+        cci.append(0.0 if md == 0 else (values[i] - mean) / (0.015 * md))
+    return {"rsi14": rsi, "macd": macd, "cci20": cci,
+            "ema9": _ema(values, 9), "ema21": _ema(values, 21),
+            "ema55": _ema(values, 55), "ema89": _ema(values, 89)}
