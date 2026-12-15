@@ -23,7 +23,17 @@ h1{font-size:1.55rem;margin-top:6px;letter-spacing:-0.02em}
 input,select{padding:9px 11px;border-radius:9px;border:1px solid var(--border);background:#0A0D14;color:var(--text);font-size:0.9rem}
 input{flex:1;min-width:190px}
 button{padding:9px 14px;border-radius:9px;border:1px solid rgba(56,189,248,0.5);background:linear-gradient(135deg,#0284C7,#0369A1);color:#fff;font-weight:600;cursor:pointer}
-table{width:100%;border-collapse:collapse;font-size:0.86rem}
+.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+table{width:100%;min-width:720px;border-collapse:collapse;font-size:0.86rem}
+th,td{white-space:nowrap}
+.carousel{display:flex;align-items:center;gap:10px}
+.carousel .slide{flex:1;min-width:0;font-size:1rem;font-weight:600;overflow-wrap:anywhere}
+.carousel button{min-width:44px;min-height:44px;padding:8px 12px}
+.dots{display:flex;gap:8px;justify-content:center;margin-top:10px;flex-wrap:wrap}
+.dot{width:14px;height:14px;min-width:14px;min-height:14px;border-radius:999px;padding:0;background:#1E293B;border:1px solid var(--border);cursor:pointer}
+.dot[aria-current="true"]{background:var(--sol)}
+.counter{color:var(--muted);font-size:0.85rem;text-align:center;margin-top:6px}
+@media (max-width:640px){body{padding:10px}h1{font-size:1.2rem}.kpis{grid-template-columns:1fr 1fr}.bar{flex-direction:column;align-items:stretch}input,select,button{width:100%;min-height:44px}table{min-width:640px;font-size:0.8rem}th,td{padding:8px 6px}}
 th,td{padding:9px 8px;border-bottom:1px solid var(--border);text-align:left}
 th{color:var(--muted);font-weight:600}
 .sig{font-size:0.75rem;font-weight:700;padding:3px 8px;border-radius:999px;display:inline-block}
@@ -63,7 +73,24 @@ a{color:var(--accent);text-decoration:none}
 
   <section class="card">
     <h2 style="font-size:1rem;margin-bottom:6px">CoinGecko Global Trending</h2>
+    <div class="carousel">
+      <button type="button" id="carPrev" aria-label="Anterior">&#8249;</button>
+      <div class="slide" id="carSlide">-</div>
+      <button type="button" id="carNext" aria-label="Seguinte">&#8250;</button>
+    </div>
+    <div class="dots" id="carDots"></div>
+    <div class="counter" id="carCounter"></div>
     <div class="trend" id="trendBox"></div>
+  </section>
+
+  <section class="card">
+    <h2 style="font-size:1rem;margin-bottom:6px">Notícias CoinGecko</h2>
+    <div id="newsBox" style="color:var(--muted);font-size:0.9rem">A carregar notícias...</div>
+  </section>
+
+  <section class="card">
+    <h2 style="font-size:1rem;margin-bottom:6px">Prova A/B — Profit Factor e Expectância (paper)</h2>
+    <div id="abBox" style="font-size:0.9rem;color:var(--muted)">A carregar prova...</div>
   </section>
 
   <section class="card">
@@ -91,7 +118,7 @@ a{color:var(--accent);text-decoration:none}
         <input type="checkbox" id="fLongTail" style="width:auto;min-width:auto"> Long-Tail Only (&lt; $500M)
       </label>
     </div>
-    <div style="overflow-x:auto">
+    <div class="table-wrap">
       <table>
         <thead><tr><th>Token</th><th>Price (USD)</th><th>Market Cap</th><th>24h Volume</th><th>Vol/MCap</th><th>24h %</th><th>Score</th><th>Signal</th></tr></thead>
         <tbody id="tb"></tbody>
@@ -106,6 +133,37 @@ a{color:var(--accent);text-decoration:none}
 </div>
 <script>
 let SNAP = null;
+let CAR = {items: [], idx: 0};
+function esc(v){return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function norm(v){return String(v ?? '').replace(/\s+/g,' ').trim();}
+function renderCarousel(){
+  const n = CAR.items.length;
+  document.getElementById('carSlide').textContent = n ? norm(CAR.items[CAR.idx]) : 'Sem trending neste snapshot.';
+  document.getElementById('carCounter').textContent = n ? (CAR.idx + 1) + ' / ' + n : '0 / 0';
+  document.getElementById('carDots').innerHTML = CAR.items.map((_, i) =>
+    `<button type="button" class="dot" data-i="${i}" aria-label="Ir para item ${i + 1}" aria-current="${i === CAR.idx}"></button>`).join('');
+  document.querySelectorAll('#carDots .dot').forEach(d => d.addEventListener('click', () => { CAR.idx = Number(d.dataset.i); renderCarousel(); }));
+}
+function carMove(step){ if(!CAR.items.length) return; CAR.idx = (CAR.idx + step + CAR.items.length) % CAR.items.length; renderCarousel(); }
+function renderNews(data){
+  const box = document.getElementById('newsBox');
+  const news = Array.isArray(data.news) ? data.news : [];
+  if(!news.length){
+    box.textContent = 'Notícias indisponíveis nesta chave/plano CoinGecko. Fonte: CoinGecko /news — o resto do scanner continua a funcionar.';
+    return;
+  }
+  box.innerHTML = news.map(x => `<div style="margin:8px 0"><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(norm(x.title))}</a> <span style="color:var(--muted)">— ${esc(norm(x.source || 'CoinGecko'))}</span></div>`).join('');
+}
+function renderAB(data){
+  const ab = data.ab_proof || {};
+  const pf = ab.profit_factor == null ? '—' : Number(ab.profit_factor).toFixed(2);
+  const exp = ab.expectancy_usd_per_trade == null ? '—' : ('US$ ' + Number(ab.expectancy_usd_per_trade).toFixed(2));
+  const n = ab.sample_closed_trades ?? 0;
+  document.getElementById('abBox').innerHTML =
+    `<div>Trades paper fechados: <strong>${esc(n)}</strong> · Profit Factor: <strong>${esc(pf)}</strong> · Expectância/trade: <strong>${esc(exp)}</strong></div>` +
+    `<div style="margin-top:6px">Critérios: 50+ trades por grupo, PF &gt; 1,0, expectância &gt; 0, drawdown &lt; 5%, Welch p &lt; 0,05.</div>` +
+    `<div style="margin-top:6px">Veredito honesto: <strong>${ab.verdict === 'aprovado' ? 'APROVADO' : 'NÃO PROVADO'}</strong> — sem amostra suficiente não se declara campeão nem lucro.</div>`;
+}
 function fmtUsd(v){
   if(v >= 1e9) return '$' + (v/1e9).toFixed(2) + 'B';
   if(v >= 1e6) return '$' + (v/1e6).toFixed(2) + 'M';
@@ -125,14 +183,14 @@ function renderTable(){
   document.getElementById('tb').innerHTML = rows.map(t => {
     const chgCls = t.change_24h_pct >= 0 ? 'pos' : 'neg';
     return `<tr>
-      <td><strong>${t.symbol}</strong> <span style="color:var(--muted)">${t.name}</span></td>
+      <td><strong>${esc(norm(t.symbol))}</strong> <span style="color:var(--muted);margin-left:6px">${esc(norm(t.name))}</span></td>
       <td>$${t.price_usd}</td>
       <td>${fmtUsd(t.market_cap_usd)}</td>
       <td>${fmtUsd(t.volume_24h_usd)}</td>
       <td>${(t.vol_mcap_ratio*100).toFixed(1)}%</td>
       <td class="${chgCls}">${t.change_24h_pct >= 0 ? '+' : ''}${t.change_24h_pct}%</td>
       <td><strong>${t.score}</strong></td>
-      <td><span class="sig sig-${t.signal}">${t.signal}</span></td>
+      <td><span class="sig sig-${esc(t.signal)}">${esc(norm(t.signal))}</span></td>
     </tr>`;
   }).join('') || '<tr><td colspan="8" style="color:var(--muted)">No matching Solana tokens.</td></tr>';
 }
@@ -165,8 +223,10 @@ fetch('./data/solana_snapshot.json')
     document.getElementById('kLongTail').textContent = data.summary.long_tail_count;
     document.getElementById('kWatch').textContent = data.summary.long_watch_count;
     document.getElementById('kVol').textContent = fmtUsd(data.summary.aggregate_volume_24h_usd);
-    document.getElementById('trendBox').innerHTML = (data.trending_global || []).map(x => `<span class="pill">${x}</span>`).join('');
-    document.getElementById('simTok').innerHTML = data.tokens.map(t => `<option value="${t.symbol}">${t.symbol} — ${t.name} (${t.signal})</option>`).join('');
+    CAR.items = (data.trending_global || []).map(norm); CAR.idx = 0; renderCarousel();
+    document.getElementById('trendBox').innerHTML = CAR.items.map(x => `<span class="pill">${esc(x)}</span>`).join('');
+    renderNews(data); renderAB(data);
+    document.getElementById('simTok').innerHTML = data.tokens.map(t => `<option value="${t.symbol}">${esc(norm(t.symbol))} — ${esc(norm(t.name))} (${esc(norm(t.signal))})</option>`).join('');
     renderTable();
   })
   .catch(err => {
@@ -176,6 +236,8 @@ document.getElementById('q').addEventListener('input', renderTable);
 document.getElementById('fSig').addEventListener('change', renderTable);
 document.getElementById('fLongTail').addEventListener('change', renderTable);
 document.getElementById('btnSim').addEventListener('click', runSim);
+document.getElementById('carPrev').addEventListener('click', () => carMove(-1));
+document.getElementById('carNext').addEventListener('click', () => carMove(1));
 </script>
 </body>
 </html>

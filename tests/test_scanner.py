@@ -39,3 +39,25 @@ def test_paper_order_hard_limits():
 
     bad_slip = simulate_paper_order(scored, usd_amount=25.0, slippage_bps=250)
     assert bad_slip["approved_for_paper"] is False
+
+
+from scanner_solana import compute_ab_proof, normalize_text
+
+
+def test_normalize_text_unglues():
+    assert normalize_text("Fonte:  CoinGecko   /news") == "Fonte: CoinGecko /news"
+    assert normalize_text("  Housing   Starts  prev ") == "Housing Starts prev"
+
+
+def test_ab_proof_honest_insufficient_sample():
+    proof = compute_ab_proof([{"pnl_usd": 10}, {"pnl_usd": -5}])
+    assert proof["sample_closed_trades"] == 2
+    assert proof["profit_factor"] == 2.0
+    assert proof["expectancy_usd_per_trade"] == 2.5
+    assert proof["verdict"] == "nao_provado"  # n<50, never declare champion
+
+
+def test_ab_proof_empty_is_not_proved():
+    proof = compute_ab_proof([])
+    assert proof["profit_factor"] is None
+    assert proof["verdict"] == "nao_provado"

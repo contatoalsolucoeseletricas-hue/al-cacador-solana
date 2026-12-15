@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -119,6 +121,67 @@ def simulate_paper_order(scored: dict[str, Any], usd_amount: float, slippage_bps
     }
 
 
+def normalize_text(value: Any) -> str:
+    """Collapse glued/extra whitespace so labels never render stuck together."""
+    return re.sub(r"\s+", " ", str(value or "")).strip()
+
+
+def compute_ab_proof(closed_trades: list[dict[str, Any]] | None, starting_equity_usd: float = 100.0) -> dict[str, Any]:
+    """Honest A/B proof metrics from closed PAPER trades only.
+
+    Never invents a result: with no/insufficient closed trades the verdict is
+    "nao_provado". Approval criteria (Claude A/B rule): n>=50, Profit Factor
+    > 1.0, expectancy > 0 and max drawdown < 5%. The p<0.05 Welch test is
+    only meaningful once both groups reach the minimum sample, so it is
+    reported as not evaluated until then instead of being faked.
+    """
+    trades = [t for t in (closed_trades or []) if isinstance(t, dict)]
+    pnls = [float(t.get("pnl_usd") or 0.0) for t in trades]
+    n = len(pnls)
+    wins = [x for x in pnls if x > 0]
+    losses = [x for x in pnls if x < 0]
+    gross_profit = round(sum(wins), 2)
+    gross_loss = round(abs(sum(losses)), 2)
+    profit_factor = round(gross_profit / gross_loss, 4) if gross_loss > 0 else None
+    expectancy = round(sum(pnls) / n, 4) if n else None
+    equity = starting_equity_usd
+    peak = equity
+    max_dd_pct = 0.0
+    for pnl in pnls:
+        equity += pnl
+        peak = max(peak, equity)
+        if peak > 0:
+            max_dd_pct = max(max_dd_pct, (peak - equity) / peak * 100.0)
+    criteria = {
+        "min_trades_50": n >= 50,
+        "profit_factor_gt_1": bool(profit_factor is not None and profit_factor > 1.0),
+        "expectancy_gt_0": bool(expectancy is not None and expectancy > 0),
+        "drawdown_lt_5pct": bool(n and max_dd_pct < 5.0),
+        "welch_p_lt_0_05": None,  # not evaluated until both groups have 50+
+    }
+    approved = all(v is True for k, v in criteria.items() if k != "welch_p_lt_0_05") and criteria["welch_p_lt_0_05"] is True
+    return {
+        "sample_closed_trades": n,
+        "wins": len(wins),
+        "losses": len(losses),
+        "win_rate_pct": round(len(wins) / n * 100.0, 2) if n else None,
+        "gross_profit_usd": gross_profit,
+        "gross_loss_usd": gross_loss,
+        "profit_factor": profit_factor,
+        "expectancy_usd_per_trade": expectancy,
+        "max_drawdown_pct": round(max_dd_pct, 2) if n else None,
+        "criteria": criteria,
+        "verdict": "aprovado" if approved else "nao_provado",
+        "note": "Paper only. Sem 50+ trades fechados por grupo e p<0.05, nao declarar campeao.",
+    }
+
+
+def _fetch_json(url: str, headers: dict[str, str], timeout: int = 20) -> Any:
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
 def fetch_coingecko_solana(limit: int = 30) -> dict[str, Any]:
     """Fetch live Solana ecosystem market data & trending coins from CoinGecko API."""
     key, mode = load_coingecko_key()
@@ -127,26 +190,49 @@ def fetch_coingecko_solana(limit: int = 30) -> dict[str, Any]:
     if mode == "pro" and key:
         headers["x-cg-pro-api-key"] = key
 
-    markets_url = (
-        f"{base}/coins/markets?vs_currency=usd&category=solana-ecosystem"
+    markets_path = (
+        f"/coins/markets?vs_currency=usd&category=solana-ecosystem"
         f"&order=volume_desc&per_page={limit}&page=1&sparkline=false&price_change_percentage=1h,24h,7d"
     )
-    req = urllib.request.Request(markets_url, headers=headers)
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        raw_tokens = json.loads(resp.read().decode("utf-8"))
+    try:
+        raw_tokens = _fetch_json(base + markets_path, headers)
+    except urllib.error.HTTPError:
+        # 401/403 on the Pro host (key/plan) must not kill the page:
+        # retry once on the public host without the key header.
+        public_headers = {"User-Agent": headers["User-Agent"]}
+        raw_tokens = _fetch_json("https://api.coingecko.com/api/v3" + markets_path, public_headers)
+        mode = "public"
 
     trending_names: list[str] = []
     try:
-        t_req = urllib.request.Request(f"{base}/search/trending", headers=headers)
-        with urllib.request.urlopen(t_req, timeout=15) as t_resp:
-            t_data = json.loads(t_resp.read().decode("utf-8"))
-            trending_names = [
-                f"{c['item']['symbol']} ({c['item']['name']})"
-                for c in (t_data.get("coins") or [])[:8]
-                if isinstance(c, dict) and isinstance(c.get("item"), dict)
-            ]
+        t_data = _fetch_json(base + "/search/trending", headers, timeout=15)
+        trending_names = [
+            normalize_text(f"{c['item']['symbol']} ({c['item']['name']})")
+            for c in (t_data.get("coins") or [])[:8]
+            if isinstance(c, dict) and isinstance(c.get("item"), dict)
+        ]
     except Exception:
         trending_names = []
+
+    # News: /news is plan-gated on some keys (401). Degrade honestly:
+    # empty list + status, never expose the raw HTTP error on the page.
+    news: list[dict[str, Any]] = []
+    news_status = "ok"
+    try:
+        n_data = _fetch_json(base + "/news?per_page=8&page=1", headers, timeout=15)
+        items = n_data.get("data") if isinstance(n_data, dict) else n_data
+        for item in (items or [])[:8]:
+            if isinstance(item, dict) and item.get("title"):
+                news.append({
+                    "title": normalize_text(item.get("title")),
+                    "url": str(item.get("url") or ""),
+                    "source": normalize_text(item.get("news_site") or item.get("source") or "CoinGecko"),
+                })
+        if not news:
+            news_status = "sem_noticias"
+    except Exception:
+        news = []
+        news_status = "indisponivel_nesta_chave_ou_plano"
 
     scored = [score_solana_token(t) for t in raw_tokens]
     scored.sort(key=lambda x: (-x["score"], -x["volume_24h_usd"]))
@@ -156,6 +242,10 @@ def fetch_coingecko_solana(limit: int = 30) -> dict[str, Any]:
         "source": "CoinGecko API (" + ("Analyst Pro v3" if mode == "pro" else "Public v3") + ")",
         "hard_limits": HARD_LIMITS,
         "trending_global": trending_names,
+        "news": news,
+        "news_status": news_status,
+        "news_source_label": "Fonte: CoinGecko /news",
+        "ab_proof": compute_ab_proof([]),
         "summary": {
             "total_scanned": len(scored),
             "long_tail_count": sum(1 for x in scored if x["is_long_tail"]),
